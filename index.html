@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM VRAM Calculator</title>
+<meta name="description" content="How much memory a local language model needs at 4, 8 or 16 bits, and which GPUs and unified-memory systems hold it.">
+<meta name="color-scheme" content="light dark">
+<style>
+:root{--bg:#fbfbfa;--fg:#1b1c1e;--muted:#5d6168;--card:#fff;--line:#dfe1e4;--accent:#1f5fbf;--accent-fg:#fff;--ok:#1d7a46;--no:#8a8f96;--ok-bg:#e8f4ec}
+@media (prefers-color-scheme:dark){:root{--bg:#121315;--fg:#e9eaec;--muted:#a1a6ad;--card:#1b1d20;--line:#2e3136;--accent:#7fb0ff;--accent-fg:#0d1626;--ok:#6fd29a;--no:#7b8088;--ok-bg:#16291f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:1.6rem;margin:0 0 4px}
+.lede{color:var(--muted);margin:0 0 24px}
+fieldset{border:0;padding:0;margin:0 0 20px}
+legend{font-weight:600;margin-bottom:8px}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pills input{position:absolute;opacity:0;width:1px;height:1px}
+.pills label{min-height:44px;display:inline-flex;align-items:center;padding:8px 16px;border:1px solid var(--line);border-radius:999px;background:var(--card);cursor:pointer;font-variant-numeric:tabular-nums}
+.pills input:checked+label{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.pills input:focus-visible+label{outline:3px solid var(--accent);outline-offset:2px}
+.custom{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.custom input{width:9rem;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);font:inherit}
+.result{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:8px 0 24px}
+.big{font-size:1.7rem;font-weight:700;margin:4px 0}
+.small{font-size:.875rem;color:var(--muted)}
+.tag{display:inline-block;font-size:.75rem;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);margin-left:6px;vertical-align:middle}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th{font-size:.8rem;color:var(--muted);font-weight:600}
+td.num,th.num{text-align:right;white-space:nowrap}
+.custom[hidden]{display:none}
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+tr.no td{color:var(--no)}
+.fit{font-weight:600;color:var(--ok)}
+tr.yes{background:var(--ok-bg)}
+details{margin-top:28px}
+summary{cursor:pointer;font-weight:600}
+@media (max-width:560px){.hide-sm{display:none}th,td{padding:8px}}
+</style>
+</head>
+<body>
+<main>
+<h1>LLM VRAM Calculator</h1>
+<p class="lede">How much memory a local language model needs, and which graphics cards and unified-memory systems hold it. All figures are approximate rules of thumb, not measurements.</p>
+
+<form id="f" onsubmit="return false">
+<fieldset>
+<legend>Model size</legend>
+<div class="pills" id="sizes" role="radiogroup" aria-label="Model size"></div>
+<div class="custom" id="customBox" hidden>
+<label for="params">Parameters (billions)</label>
+<input id="params" type="number" inputmode="decimal" min="0.1" max="2000" step="0.1" value="70">
+</div>
+</fieldset>
+<fieldset>
+<legend>Bit width (quantization)</legend>
+<div class="pills" role="radiogroup" aria-label="Bit width">
+<input type="radio" name="bits" id="b4" value="4" checked><label for="b4">4-bit</label>
+<input type="radio" name="bits" id="b8" value="8"><label for="b8">8-bit</label>
+<input type="radio" name="bits" id="b16" value="16"><label for="b16">16-bit</label>
+</div>
+</fieldset>
+</form>
+
+<section class="result" aria-live="polite">
+<div class="small" id="rTitle"></div>
+<div class="big" id="rGB"></div>
+<div class="small" id="rHow"></div>
+<div class="small" id="rMin" style="margin-top:6px"></div>
+</section>
+
+<h2 style="font-size:1.15rem" id="hwTitle">Hardware</h2>
+<div class="tw"><table>
+<thead><tr><th>Device</th><th class="hide-sm">Type</th><th class="num">Memory</th><th class="num">Usable</th><th class="num hide-sm">Bandwidth</th><th>Holds it</th></tr></thead>
+<tbody id="hw"></tbody>
+</table></div>
+
+<details>
+<summary>Method and limits</summary>
+<p>Weights take about parameters &times; bits &divide; 8 bytes. The size-class figures add 20&ndash;30% for the context (KV cache), runtime buffers and the operating system's share, rounded to a conservative figure for the whole class. For 16-bit and for parameter counts outside the listed classes, the calculator shows that formula directly as a range (weights plus 20% to weights plus 30%) and checks fit against the upper end.</p>
+<p>On a graphics card or accelerator, <span id="dPct"></span> of its memory is treated as usable. On a unified-memory system (Apple silicon, Ryzen AI Max+, DGX Spark), <span id="uPct"></span> is treated as usable, because the operating system keeps part of the shared pool and GPU limits apply.</p>
+<ul>
+<li>Long contexts need more memory, because the KV cache grows with every token the model keeps in view. Serving several users at once needs more again.</li>
+<li>Mixture-of-experts models run faster than dense models of the same size, but all of their weights still have to be in memory.</li>
+<li>This shows what fits, not how fast it runs. Once a model fits, generation speed depends mostly on memory bandwidth.</li>
+<li>Each card is counted on its own. Two cards add their memory together, but splitting a model across them does not double the speed.</li>
+<li>Systems with several memory options are counted at their base configuration.</li>
+</ul>
+<p class="small">Data: models.csv and hardware.csv in the dataset ({{DATASET_URL}}). Source revision <span id="rev"></span>.</p>
+</details>
+</main>
+<script>
+const D = {"usableShare":{"dedicated":0.9,"unified":0.75},"models":[{"size_class":"7-8B","params_min_b":7,"params_max_b":8,"memory_4bit_gb":6,"memory_8bit_gb":10,"min_discrete_gb_4bit":7,"min_discrete_gb_8bit":12,"min_unified_gb_4bit":8,"min_unified_gb_8bit":14,"example_models":"Llama 3.1 8B; Mistral 7B; Qwen2.5 7B","notes":"About parameters x bits / 8 for the weights plus 20-30% for the context (KV cache), runtime buffers and the operating system's share, rounded to a conservative figure for the whole size class. Long contexts, batching and image models need more."},{"size_class":"13-14B","params_min_b":13,"params_max_b":14,"memory_4bit_gb":10,"memory_8bit_gb":16,"min_discrete_gb_4bit":12,"min_discrete_gb_8bit":18,"min_unified_gb_4bit":14,"min_unified_gb_8bit":22,"example_models":"Phi-4 (14B); Qwen2.5 14B","notes":"About parameters x bits / 8 for the weights plus 20-30% for the context (KV cache), runtime buffers and the operating system's share, rounded to a conservative figure for the whole size class. Long contexts, batching and image models need more."},{"size_class":"30-34B","params_min_b":27,"params_max_b":34,"memory_4bit_gb":20,"memory_8bit_gb":38,"min_discrete_gb_4bit":23,"min_discrete_gb_8bit":43,"min_unified_gb_4bit":27,"min_unified_gb_8bit":51,"example_models":"Gemma 2 27B; Qwen2.5 32B","notes":"About parameters x bits / 8 for the weights plus 20-30% for the context (KV cache), runtime buffers and the operating system's share, rounded to a conservative figure for the whole size class. Long contexts, batching and image models need more."},{"size_class":"70B","params_min_b":65,"params_max_b":72,"memory_4bit_gb":42,"memory_8bit_gb":80,"min_discrete_gb_4bit":47,"min_discrete_gb_8bit":89,"min_unified_gb_4bit":56,"min_unified_gb_8bit":107,"example_models":"Llama 3.3 70B; Qwen2.5 72B","notes":"About parameters x bits / 8 for the weights plus 20-30% for the context (KV cache), runtime buffers and the operating system's share, rounded to a conservative figure for the whole size class. Long contexts, batching and image models need more."},{"size_class":"120B+","params_min_b":100,"params_max_b":130,"memory_4bit_gb":80,"memory_8bit_gb":140,"min_discrete_gb_4bit":89,"min_discrete_gb_8bit":156,"min_unified_gb_4bit":107,"min_unified_gb_8bit":187,"example_models":"gpt-oss-120b (MoE); Mistral Large 2 (123B)","notes":"About parameters x bits / 8 for the weights plus 20-30% for the context (KV cache), runtime buffers and the operating system's share, rounded to a conservative figure for the whole size class. Long contexts, batching and image models need more. Mixture-of-experts models still need memory for all of their weights."}],"hardware":[{"device":"NVIDIA GeForce RTX 5070 12 GB","type":"discrete GPU","memory_gb":12,"usable_gb":"10.8","bandwidth_gbps":"","largest_class_4bit":"13-14B","largest_class_8bit":"7-8B","notes":""},{"device":"AMD Radeon RX 9060 XT 16 GB","type":"discrete GPU","memory_gb":16,"usable_gb":"14.4","bandwidth_gbps":"","largest_class_4bit":"13-14B","largest_class_8bit":"7-8B","notes":""},{"device":"AMD Radeon RX 9070 XT 16 GB","type":"discrete GPU","memory_gb":16,"usable_gb":"14.4","bandwidth_gbps":"","largest_class_4bit":"13-14B","largest_class_8bit":"7-8B","notes":""},{"device":"Intel Arc Pro B50 16 GB","type":"discrete GPU","memory_gb":16,"usable_gb":"14.4","bandwidth_gbps":"224","largest_class_4bit":"13-14B","largest_class_8bit":"7-8B","notes":""},{"device":"NVIDIA GeForce RTX 5060 Ti 16 GB","type":"discrete GPU","memory_gb":16,"usable_gb":"14.4","bandwidth_gbps":"","largest_class_4bit":"13-14B","largest_class_8bit":"7-8B","notes":""},{"device":"NVIDIA GeForce RTX 5070 Ti 16 GB","type":"discrete GPU","memory_gb":16,"usable_gb":"14.4","bandwidth_gbps":"","largest_class_4bit":"13-14B","largest_class_8bit":"7-8B","notes":""},{"device":"NVIDIA GeForce RTX 5080 16 GB","type":"discrete GPU","memory_gb":16,"usable_gb":"14.4","bandwidth_gbps":"","largest_class_4bit":"13-14B","largest_class_8bit":"7-8B","notes":""},{"device":"AMD Radeon RX 7900 XTX 24 GB","type":"discrete GPU","memory_gb":24,"usable_gb":"21.6","bandwidth_gbps":"","largest_class_4bit":"30-34B","largest_class_8bit":"13-14B","notes":""},{"device":"Intel Arc Pro B60 24 GB","type":"discrete GPU","memory_gb":24,"usable_gb":"21.6","bandwidth_gbps":"456","largest_class_4bit":"30-34B","largest_class_8bit":"13-14B","notes":""},{"device":"NVIDIA GeForce RTX 4090 24 GB","type":"discrete GPU","memory_gb":24,"usable_gb":"21.6","bandwidth_gbps":"1008","largest_class_4bit":"30-34B","largest_class_8bit":"13-14B","notes":""},{"device":"Tenstorrent Wormhole n300s 24 GB","type":"discrete accelerator","memory_gb":24,"usable_gb":"21.6","bandwidth_gbps":"576","largest_class_4bit":"30-34B","largest_class_8bit":"13-14B","notes":""},{"device":"Apple Mac mini M4 Pro 24 GB","type":"unified memory","memory_gb":24,"usable_gb":"18","bandwidth_gbps":"273","largest_class_4bit":"13-14B","largest_class_8bit":"13-14B","notes":"Counted at the base memory configuration; larger options hold more."},{"device":"AMD Radeon AI PRO R9700 32 GB","type":"discrete GPU","memory_gb":32,"usable_gb":"28.8","bandwidth_gbps":"640","largest_class_4bit":"30-34B","largest_class_8bit":"13-14B","notes":""},{"device":"Intel Arc Pro B70 32 GB","type":"discrete GPU","memory_gb":32,"usable_gb":"28.8","bandwidth_gbps":"608","largest_class_4bit":"30-34B","largest_class_8bit":"13-14B","notes":""},{"device":"NVIDIA GeForce RTX 5090 32 GB","type":"discrete GPU","memory_gb":32,"usable_gb":"28.8","bandwidth_gbps":"1792","largest_class_4bit":"30-34B","largest_class_8bit":"13-14B","notes":""},{"device":"Tenstorrent Blackhole p150a 32 GB","type":"discrete accelerator","memory_gb":32,"usable_gb":"28.8","bandwidth_gbps":"512","largest_class_4bit":"30-34B","largest_class_8bit":"13-14B","notes":""},{"device":"Apple Mac Studio M5 Max 36 GB","type":"unified memory","memory_gb":36,"usable_gb":"27","bandwidth_gbps":"460","largest_class_4bit":"30-34B","largest_class_8bit":"13-14B","notes":"Counted at the base memory configuration; larger options hold more."},{"device":"AMD Radeon PRO W7900 48 GB","type":"discrete GPU","memory_gb":48,"usable_gb":"43.2","bandwidth_gbps":"864","largest_class_4bit":"70B","largest_class_8bit":"30-34B","notes":""},{"device":"NVIDIA RTX PRO 5000 Blackwell 48 GB","type":"discrete GPU","memory_gb":48,"usable_gb":"43.2","bandwidth_gbps":"1344","largest_class_4bit":"70B","largest_class_8bit":"30-34B","notes":""},{"device":"Apple Mac mini M4 Pro 48 GB","type":"unified memory","memory_gb":48,"usable_gb":"36","bandwidth_gbps":"273","largest_class_4bit":"30-34B","largest_class_8bit":"13-14B","notes":""},{"device":"Apple Mac mini M5 Pro 64 GB","type":"unified memory","memory_gb":64,"usable_gb":"48","bandwidth_gbps":"307","largest_class_4bit":"70B","largest_class_8bit":"30-34B","notes":""},{"device":"NVIDIA RTX PRO 6000 Blackwell 96 GB","type":"discrete GPU","memory_gb":96,"usable_gb":"86.4","bandwidth_gbps":"1792","largest_class_4bit":"120B+","largest_class_8bit":"70B","notes":""},{"device":"Apple Mac Studio M3 Ultra 96 GB","type":"unified memory","memory_gb":96,"usable_gb":"72","bandwidth_gbps":"819","largest_class_4bit":"70B","largest_class_8bit":"30-34B","notes":"Counted at the base memory configuration; larger options hold more."},{"device":"Apple Mac Studio M5 Ultra 96 GB","type":"unified memory","memory_gb":96,"usable_gb":"72","bandwidth_gbps":"1200","largest_class_4bit":"70B","largest_class_8bit":"30-34B","notes":"Counted at the base memory configuration; larger options hold more."},{"device":"AMD Ryzen AI Max+ 395 128 GB mini PC","type":"unified memory","memory_gb":128,"usable_gb":"96","bandwidth_gbps":"","largest_class_4bit":"120B+","largest_class_8bit":"70B","notes":"Under Windows the GPU can be given up to 96 GB of the 128 GB; Linux lets you assign more."},{"device":"NVIDIA DGX Spark (GB10) 128 GB","type":"unified memory","memory_gb":128,"usable_gb":"96","bandwidth_gbps":"273","largest_class_4bit":"120B+","largest_class_8bit":"70B","notes":""},{"device":"AMD Ryzen AI Max+ PRO 495 192 GB mini PC","type":"unified memory","memory_gb":192,"usable_gb":"144","bandwidth_gbps":"273","largest_class_4bit":"120B+","largest_class_8bit":"120B+","notes":""},{"device":"NVIDIA DGX Station (GB300) 748 GB","type":"unified memory","memory_gb":748,"usable_gb":"561","bandwidth_gbps":"","largest_class_4bit":"120B+","largest_class_8bit":"120B+","notes":"Memory is two pools (HBM3e and LPDDR5X) with different bandwidths; counted as one unified pool."}],"source":"3098bea"};
+(function(){
+  const $ = (id) => document.getElementById(id);
+  const S = D.usableShare;
+  $("dPct").textContent = Math.round(S.dedicated*100) + "%";
+  $("uPct").textContent = Math.round(S.unified*100) + "%";
+  $("rev").textContent = D.source;
+  const sizes = $("sizes");
+  D.models.forEach((m, i) => {
+    sizes.insertAdjacentHTML("beforeend",
+      `<input type="radio" name="size" id="s${i}" value="${i}"${m.size_class==="70B"?" checked":""}><label for="s${i}">${m.size_class}</label>`);
+  });
+  sizes.insertAdjacentHTML("beforeend", `<input type="radio" name="size" id="sc" value="custom"><label for="sc">Custom</label>`);
+
+  const fmt = (n) => (Math.round(n*10)/10).toString();
+  const usable = (h) => h.memory_gb * (h.type === "unified memory" ? S.unified : S.dedicated);
+  const minFor = (gb, share) => Math.ceil(gb/share - 1e-9);
+
+  function classFor(p){ return D.models.find(m => p >= m.params_min_b && p <= m.params_max_b); }
+
+  function compute(){
+    const sizeVal = document.querySelector('input[name=size]:checked').value;
+    const bits = +document.querySelector('input[name=bits]:checked').value;
+    const custom = sizeVal === "custom";
+    $("customBox").hidden = !custom;
+    let params, cls;
+    if (custom){ params = parseFloat($("params").value); cls = params > 0 ? classFor(params) : null; }
+    else { cls = D.models[+sizeVal]; params = null; }
+    if (custom && !(params > 0)){ $("rTitle").textContent = "Enter a parameter count."; $("rGB").textContent=""; $("rHow").textContent=""; $("rMin").textContent=""; $("hw").innerHTML=""; return; }
+
+    let need, title, how;
+    const label = cls && !custom ? cls.size_class : fmt(params) + "B";
+    title = `${label} at ${bits}-bit`;
+    if (cls && bits !== 16){
+      need = +cls["memory_" + bits + "bit_gb"];
+      $("rGB").textContent = `About ${need} GB`;
+      how = `Size-class figure for ${cls.size_class} (${cls.params_min_b}–${cls.params_max_b}B parameters). Examples: ${cls.example_models.replace(/; /g, ", ")}.`;
+    } else {
+      const p = custom ? params : cls.params_max_b;
+      const w = p * bits / 8;
+      const lo = w * 1.2, hi = w * 1.3;
+      need = hi;
+      $("rGB").textContent = `About ${Math.round(lo)}–${Math.round(hi)} GB`;
+      how = `Formula: ${fmt(p)}B × ${bits} ÷ 8 = ${fmt(w)} GB of weights, plus 20–30%. Fit is checked against the upper end.` + (cls ? "" : " No size class in the table covers this parameter count.");
+    }
+    $("rTitle").innerHTML = title + (cls && bits !== 16 ? '<span class="tag">table figure</span>' : '<span class="tag">formula estimate</span>');
+    $("rHow").textContent = how;
+    $("rMin").textContent = `Smallest card that holds it: ${minFor(need, S.dedicated)} GB. Smallest unified-memory system: ${minFor(need, S.unified)} GB.`;
+
+    const rows = D.hardware.map(h => ({h, u: usable(h), ok: usable(h) >= need}));
+    const n = rows.filter(r => r.ok).length;
+    $("hwTitle").textContent = `${n} of ${rows.length} hardware entries hold it`;
+    rows.sort((a,b) => (b.ok - a.ok) || (a.h.memory_gb - b.h.memory_gb));
+    $("hw").innerHTML = rows.map(({h,u,ok}) =>
+      `<tr class="${ok?"yes":"no"}"><td>${h.device}</td><td class="hide-sm">${h.type}</td><td class="num">${h.memory_gb} GB</td><td class="num">${fmt(u)} GB</td><td class="num hide-sm">${h.bandwidth_gbps ? h.bandwidth_gbps + " GB/s" : ""}</td><td>${ok ? '<span class="fit">Yes</span>' : "No"}</td></tr>`).join("");
+  }
+  document.getElementById("f").addEventListener("input", compute);
+  document.getElementById("f").addEventListener("change", compute);
+  compute();
+})();
+</script>
+</body>
+</html>

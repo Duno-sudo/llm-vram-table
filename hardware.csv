@@ -1,0 +1,29 @@
+device,type,memory_gb,usable_gb,bandwidth_gbps,largest_class_4bit,largest_class_8bit,notes
+NVIDIA GeForce RTX 5070 12 GB,discrete GPU,12,10.8,,13-14B,7-8B,
+AMD Radeon RX 9060 XT 16 GB,discrete GPU,16,14.4,,13-14B,7-8B,
+AMD Radeon RX 9070 XT 16 GB,discrete GPU,16,14.4,,13-14B,7-8B,
+Intel Arc Pro B50 16 GB,discrete GPU,16,14.4,224,13-14B,7-8B,
+NVIDIA GeForce RTX 5060 Ti 16 GB,discrete GPU,16,14.4,,13-14B,7-8B,
+NVIDIA GeForce RTX 5070 Ti 16 GB,discrete GPU,16,14.4,,13-14B,7-8B,
+NVIDIA GeForce RTX 5080 16 GB,discrete GPU,16,14.4,,13-14B,7-8B,
+AMD Radeon RX 7900 XTX 24 GB,discrete GPU,24,21.6,,30-34B,13-14B,
+Intel Arc Pro B60 24 GB,discrete GPU,24,21.6,456,30-34B,13-14B,
+NVIDIA GeForce RTX 4090 24 GB,discrete GPU,24,21.6,1008,30-34B,13-14B,
+Tenstorrent Wormhole n300s 24 GB,discrete accelerator,24,21.6,576,30-34B,13-14B,
+Apple Mac mini M4 Pro 24 GB,unified memory,24,18,273,13-14B,13-14B,Counted at the base memory configuration; larger options hold more.
+AMD Radeon AI PRO R9700 32 GB,discrete GPU,32,28.8,640,30-34B,13-14B,
+Intel Arc Pro B70 32 GB,discrete GPU,32,28.8,608,30-34B,13-14B,
+NVIDIA GeForce RTX 5090 32 GB,discrete GPU,32,28.8,1792,30-34B,13-14B,
+Tenstorrent Blackhole p150a 32 GB,discrete accelerator,32,28.8,512,30-34B,13-14B,
+Apple Mac Studio M5 Max 36 GB,unified memory,36,27,460,30-34B,13-14B,Counted at the base memory configuration; larger options hold more.
+AMD Radeon PRO W7900 48 GB,discrete GPU,48,43.2,864,70B,30-34B,
+NVIDIA RTX PRO 5000 Blackwell 48 GB,discrete GPU,48,43.2,1344,70B,30-34B,
+Apple Mac mini M4 Pro 48 GB,unified memory,48,36,273,30-34B,13-14B,
+Apple Mac mini M5 Pro 64 GB,unified memory,64,48,307,70B,30-34B,
+NVIDIA RTX PRO 6000 Blackwell 96 GB,discrete GPU,96,86.4,1792,120B+,70B,
+Apple Mac Studio M3 Ultra 96 GB,unified memory,96,72,819,70B,30-34B,Counted at the base memory configuration; larger options hold more.
+Apple Mac Studio M5 Ultra 96 GB,unified memory,96,72,1200,70B,30-34B,Counted at the base memory configuration; larger options hold more.
+AMD Ryzen AI Max+ 395 128 GB mini PC,unified memory,128,96,,120B+,70B,Under Windows the GPU can be given up to 96 GB of the 128 GB; Linux lets you assign more.
+NVIDIA DGX Spark (GB10) 128 GB,unified memory,128,96,273,120B+,70B,
+AMD Ryzen AI Max+ PRO 495 192 GB mini PC,unified memory,192,144,273,120B+,120B+,
+NVIDIA DGX Station (GB300) 748 GB,unified memory,748,561,,120B+,120B+,Memory is two pools (HBM3e and LPDDR5X) with different bandwidths; counted as one unified pool.
